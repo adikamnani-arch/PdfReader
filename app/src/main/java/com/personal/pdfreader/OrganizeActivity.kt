@@ -65,7 +65,7 @@ class OrganizeActivity : Activity() {
             renderer = r
             total = r.pageCount
         } catch (e: Exception) {
-            Toast.makeText(this, "PDF nahi khul saki (password ya kharab file?)", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Could not open the PDF (password-protected or damaged?)", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -95,7 +95,7 @@ class OrganizeActivity : Activity() {
         back.setOnClickListener { finish() }
         top.addView(back)
         val title = TextView(this)
-        title.text = "Pages badlo ya hatao"
+        title.text = "Reorder or delete pages"
         title.textSize = 20f
         title.setTypeface(null, Typeface.BOLD)
         top.addView(title)
@@ -168,26 +168,26 @@ class OrganizeActivity : Activity() {
     }
 
     private fun updateInfo() {
-        info.text = order.size.toString() + " pages (" + total + " mein se). Page ko lamba dabake khincho, ya \u25B2 \u25BC aur \u2715 use karo."
+        info.text = order.size.toString() + " pages (of " + total + "). Press and hold a page to drag it, or use \u25B2 \u25BC and \u2715."
     }
 
     private fun doSave() {
         if (order.isEmpty()) {
-            Toast.makeText(this, "Kam se kam ek page rakho", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Keep at least one page", Toast.LENGTH_SHORT).show()
             return
         }
         val pages = ArrayList(order)
-        PdfOps.runInBg(this, "Save ho raha hai...", { PdfOps.extractPages(this, src, pages, baseName + "_edited.pdf") }) { f ->
+        PdfOps.runInBg(this, "Saving...", { PdfOps.extractPages(this, src, pages, baseName + "_edited.pdf") }) { f ->
             if (f != null) {
-                Toast.makeText(this, "Ban gayi: Documents/PDF Reader/" + f.name, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Saved: Documents/PDF Reader/" + f.name, Toast.LENGTH_LONG).show()
                 val i = Intent(this, ViewerActivity::class.java)
                 i.putExtra("path", f.absolutePath)
                 startActivity(i)
                 finish()
             } else {
                 AlertDialog.Builder(this)
-                    .setTitle("Save nahi ho paya")
-                    .setMessage("PDF password wali ya kharab ho sakti hai.")
+                    .setTitle("Could not save")
+                    .setMessage("The PDF may be password-protected or damaged.")
                     .setPositiveButton("OK", null)
                     .show()
             }
@@ -205,7 +205,7 @@ class OrganizeActivity : Activity() {
     private fun remove(p: Int) {
         if (p < 0 || p >= order.size) return
         if (order.size <= 1) {
-            Toast.makeText(this, "Kam se kam ek page rakhna hoga", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Keep at least one page", Toast.LENGTH_SHORT).show()
             return
         }
         order.removeAt(p)
@@ -279,7 +279,7 @@ class OrganizeActivity : Activity() {
             val r = renderer ?: return
             val idx = order[position]
             h.title.text = "Page " + (position + 1)
-            h.sub.text = if (idx != position) "Asli page " + (idx + 1) else ""
+            h.sub.text = if (idx != position) "Original page " + (idx + 1) else ""
             try {
                 synchronized(r) {
                     val page = r.openPage(idx)

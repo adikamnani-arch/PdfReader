@@ -99,7 +99,7 @@ class MainActivity : Activity() {
         } else {
             permBtn.visibility = View.VISIBLE
             msg.visibility = View.VISIBLE
-            msg.text = "Phone ki PDF files dikhane ke liye \"All files access\" ki permission chahiye. Ye app internet use nahi karti."
+            msg.text = "To show the PDF files on your phone, the app needs \"All files access\" permission. This app does not use the internet."
             all = emptyList()
             refresh()
         }
@@ -156,7 +156,7 @@ class MainActivity : Activity() {
         slp.setMargins(dp(12), 0, dp(12), 0)
         root.addView(search, slp)
 
-        permBtn = smallBtn("Permission do") { askAccess() }
+        permBtn = smallBtn("Grant permission") { askAccess() }
         permBtn.visibility = View.GONE
         root.addView(permBtn)
 
@@ -230,8 +230,8 @@ class MainActivity : Activity() {
         et.inputType = InputType.TYPE_CLASS_NUMBER
         et.setText(prefs.getInt("readLimit", 30).toString())
         AlertDialog.Builder(this)
-            .setTitle("Reading mode kitne page ke baad?")
-            .setMessage("Itne ya zyada page ki PDF Reading mode mein khulegi.")
+            .setTitle("Switch to Reading mode after how many pages?")
+            .setMessage("PDFs with this many pages or more will open in Reading mode.")
             .setView(et)
             .setPositiveButton("Save") { _, _ ->
                 val n = et.text.toString().toIntOrNull()
@@ -244,7 +244,7 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- Tools
 
     private fun soon(step: Int) {
-        toast("Ye Step " + step + " mein aayega")
+        toast("Coming soon")
     }
 
     private fun buildTools(): ScrollView {
@@ -355,7 +355,7 @@ class MainActivity : Activity() {
 
     private fun ensureAccess(): Boolean {
         if (hasAccess()) return true
-        toast("Pehle permission do")
+        toast("Please grant permission first")
         askAccess()
         return false
     }
@@ -459,14 +459,14 @@ class MainActivity : Activity() {
         if (tab != 4 && !hasAccess()) return
         if (shown.isEmpty() && scanning && tab == 0) {
             msg.visibility = View.VISIBLE
-            msg.text = "PDF files dhundh raha hu..."
+            msg.text = "Looking for PDF files..."
         } else if (shown.isEmpty()) {
             msg.visibility = View.VISIBLE
             msg.text = when (tab) {
-                1 -> "Abhi koi recent file nahi hai"
-                2 -> "Koi favorite nahi hai. File ke 3-dot menu se favorite karo"
-                4 -> "Bin khaali hai"
-                else -> "Koi PDF nahi mili"
+                1 -> "No recent files yet"
+                2 -> "No favorites yet. Use a file's 3-dot menu to add one"
+                4 -> "Recycle bin is empty"
+                else -> "No PDF files found"
             }
         } else {
             msg.visibility = View.GONE
@@ -488,7 +488,7 @@ class MainActivity : Activity() {
         i.addCategory(Intent.CATEGORY_OPENABLE)
         i.type = "image/*"
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        startActivityForResult(Intent.createChooser(i, "Photos chuno"), reqImgs)
+        startActivityForResult(Intent.createChooser(i, "Choose photos"), reqImgs)
     }
 
     @Deprecated("Deprecated in Java")
@@ -507,7 +507,7 @@ class MainActivity : Activity() {
                 }
                 if (picked.isNotEmpty()) {
                     val prev = Convert.loadPreview(this, picked[0], 450)
-                    convertDialog("PDF kaisi banani hai?", prev, true, false) { f, pm, rot, _ ->
+                    convertDialog(this, "Create PDF", prev, true, false, "Create") { f, pm, rot, _ ->
                         imagesToPdf(picked, f, pm, rot)
                     }
                 }
@@ -536,104 +536,15 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    // one dialog for "Image to PDF" and "PDF to Image": preview + filter (+ page size / format)
-    private fun convertDialog(
-        title: String,
-        preview: Bitmap?,
-        withPage: Boolean,
-        withFormat: Boolean,
-        onOk: (Int, Int, Boolean, Int) -> Unit
-    ) {
-        var filter = 0
-        var pageMode = 0
-        var rotate = false
-        var format = 0
-
-        val sv = android.widget.ScrollView(this)
-        val col = LinearLayout(this)
-        col.orientation = LinearLayout.VERTICAL
-        col.setPadding(dp(20), dp(8), dp(20), dp(8))
-        sv.addView(col)
-
-        var pv: ImageView? = null
-        if (preview != null) {
-            val iv = ImageView(this)
-            iv.scaleType = ImageView.ScaleType.FIT_CENTER
-            iv.setBackgroundColor(Color.parseColor("#E4E4EA"))
-            col.addView(iv, LinearLayout.LayoutParams(MATCH, dp(220)))
-            pv = iv
-        }
-        fun showPreview() {
-            val p = preview
-            val iv = pv
-            if (p != null && iv != null) iv.setImageBitmap(Convert.applyFilter(p, filter))
-        }
-        fun label(t: String) {
-            val v = TextView(this)
-            v.text = t
-            v.textSize = 12f
-            v.setTextColor(Color.GRAY)
-            v.setPadding(0, dp(14), 0, dp(4))
-            col.addView(v)
-        }
-        fun group(opts: Array<String>, horizontal: Boolean, cb: (Int) -> Unit): RadioGroup {
-            val g = RadioGroup(this)
-            g.orientation = if (horizontal) RadioGroup.HORIZONTAL else RadioGroup.VERTICAL
-            for (o in opts) {
-                val rb = RadioButton(this)
-                rb.text = o
-                rb.textSize = 13f
-                rb.id = View.generateViewId()
-                g.addView(rb)
-            }
-            (g.getChildAt(0) as RadioButton).isChecked = true
-            g.setOnCheckedChangeListener { grp, id -> cb(grp.indexOfChild(grp.findViewById(id))) }
-            return g
-        }
-
-        label("FILTER")
-        val hs = HorizontalScrollView(this)
-        hs.addView(group(Convert.filterNames, true) { i ->
-            filter = i
-            showPreview()
-        })
-        col.addView(hs)
-
-        if (withPage) {
-            label("PAGE")
-            col.addView(group(arrayOf("A4 Portrait (seedha page)", "A4 Landscape (aada page)", "Photo jitna bada page"), false) { i ->
-                pageMode = i
-            })
-            val cb = CheckBox(this)
-            cb.text = "Photo ko page ke hisaab se ghuma do (page bhar jaye)"
-            cb.setOnCheckedChangeListener { _, b -> rotate = b }
-            col.addView(cb)
-        }
-        if (withFormat) {
-            label("FORMAT")
-            col.addView(group(arrayOf("JPG (chhoti file)", "PNG (best quality)"), true) { i ->
-                format = i
-            })
-        }
-        showPreview()
-
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(sv)
-            .setPositiveButton("Banao") { _, _ -> onOk(filter, pageMode, rotate, format) }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
     private fun imagesToPdf(uris: List<Uri>, filter: Int, pageMode: Int, rotate: Boolean) {
-        runBg("PDF ban rahi hai...", { Convert.imagesToPdf(this, uris, filter, pageMode, rotate) }) { f ->
+        runBg("Creating PDF...", { Convert.imagesToPdf(this, uris, filter, pageMode, rotate) }) { f ->
             if (f != null) {
-                toast("Ban gayi: Documents/PDF Reader/" + f.name)
+                toast("Saved: Documents/PDF Reader/" + f.name)
                 all = all + Item(f.absolutePath, f.name, f.length(), f.lastModified())
                 refresh()
                 openPath(f.absolutePath)
             } else {
-                toast("PDF nahi ban payi")
+                toast("Could not create the PDF")
             }
         }
     }
@@ -644,28 +555,28 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             null
         }
-        convertDialog("Images kaisi banani hain?", prev, false, true) { f, _, _, fmt ->
+        convertDialog(this, "Convert to images", prev, false, true, "Convert") { f, _, _, fmt ->
             pdfToImages(path, uri, baseName, f, fmt)
         }
     }
 
     private fun pdfToImages(path: String?, uri: Uri?, baseName: String, filter: Int, format: Int) {
-        runBg("Images ban rahi hain...", { Convert.pdfToImages(this, path, uri, baseName, filter, format) }) { folder ->
+        runBg("Creating images...", { Convert.pdfToImages(this, path, uri, baseName, filter, format) }) { folder ->
             if (folder != null) {
                 val n = folder.listFiles()?.size ?: 0
                 AlertDialog.Builder(this)
-                    .setTitle("Ho gaya")
-                    .setMessage(n.toString() + " images Pictures/PDF Reader/" + folder.name + " mein save ho gayi. Gallery mein bhi dikhengi.")
+                    .setTitle("Done")
+                    .setMessage(n.toString() + " images saved in Pictures/PDF Reader/" + folder.name + ". They will also show in your Gallery.")
                     .setPositiveButton("OK", null)
                     .show()
             } else {
-                toast("Images nahi ban payi (password wali ya kharab PDF?)")
+                toast("Could not create images (password-protected or damaged PDF?)")
             }
         }
     }
 
     private fun importPdf(uri: Uri) {
-        runBg("Import ho raha hai...", {
+        runBg("Importing...", {
             val name = displayName(uri)
             var f = File(Convert.outDir(), name)
             if (f.exists()) f = File(Convert.outDir(), f.nameWithoutExtension + "_" + Convert.stamp() + ".pdf")
@@ -679,7 +590,7 @@ class MainActivity : Activity() {
                 refresh()
                 openPath(f.absolutePath)
             } else {
-                toast("Import nahi ho paya")
+                toast("Could not import the file")
             }
         }
     }
@@ -725,7 +636,7 @@ class MainActivity : Activity() {
         val src: Uri = uri ?: Uri.fromFile(File(path!!))
         val n = PdfOps.pageCount(this, src)
         if (n < 1) {
-            toast("PDF nahi khul saki (password wali ya kharab?)")
+            toast("Could not open the PDF (password-protected or damaged?)")
             return
         }
         val base = if (path != null) File(path).nameWithoutExtension else displayName(src).removeSuffix(".pdf")
@@ -735,11 +646,11 @@ class MainActivity : Activity() {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(20), dp(8), dp(20), dp(8))
         val et = EditText(this)
-        et.hint = "Jaise 1-3,5,8-10"
+        et.hint = "For example 1-3,5,8-10"
         et.isSingleLine = true
         val g = RadioGroup(this)
         g.orientation = RadioGroup.VERTICAL
-        val opts = arrayOf("Kuch pages alag nikalo", "Har N page par todo", "Har page alag PDF")
+        val opts = arrayOf("Extract selected pages", "Split every N pages", "Every page as a separate PDF")
         for (o in opts) {
             val rb = RadioButton(this)
             rb.text = o
@@ -752,12 +663,12 @@ class MainActivity : Activity() {
             when (mode) {
                 0 -> {
                     et.visibility = View.VISIBLE
-                    et.hint = "Jaise 1-3,5,8-10"
+                    et.hint = "For example 1-3,5,8-10"
                     et.inputType = InputType.TYPE_CLASS_TEXT
                 }
                 1 -> {
                     et.visibility = View.VISIBLE
-                    et.hint = "Kitne page ka ek hissa? Jaise 10"
+                    et.hint = "Pages per part, e.g. 10"
                     et.inputType = InputType.TYPE_CLASS_NUMBER
                 }
                 else -> {
@@ -771,7 +682,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Split (" + n + " pages)")
             .setView(col)
-            .setPositiveButton("Banao") { _, _ -> runSplit(src, n, base, mode, et.text.toString()) }
+            .setPositiveButton("Split") { _, _ -> runSplit(src, n, base, mode, et.text.toString()) }
             .setNegativeButton("Cancel", null)
             .show()
     }
@@ -780,35 +691,35 @@ class MainActivity : Activity() {
         if (mode == 0) {
             val pages = PdfOps.parseRanges(text, n)
             if (pages == null) {
-                toast("Page range galat hai. Aise likho: 1-3,5")
+                toast("Invalid page range. Write it like 1-3,5")
                 return
             }
-            PdfOps.runInBg(this, "PDF ban rahi hai...", { PdfOps.extractPages(this, src, pages, base + "_pages.pdf") }) { f ->
+            PdfOps.runInBg(this, "Creating PDF...", { PdfOps.extractPages(this, src, pages, base + "_pages.pdf") }) { f ->
                 if (f != null) {
-                    toast("Ban gayi: Documents/PDF Reader/" + f.name)
+                    toast("Saved: Documents/PDF Reader/" + f.name)
                     openPath(f.absolutePath)
                 } else {
-                    toast("Split nahi ho paya")
+                    toast("Could not split the PDF")
                 }
             }
         } else {
             val k = if (mode == 2) 1 else (text.toIntOrNull() ?: 0)
             if (k < 1 || k >= n) {
-                toast("1 se " + (n - 1) + " ke beech ka number likho")
+                toast("Enter a number between 1 and " + (n - 1))
                 return
             }
-            PdfOps.runInBg(this, "PDF ban rahi hain...", { PdfOps.splitEvery(this, src, k, base) }) { folder ->
+            PdfOps.runInBg(this, "Creating PDFs...", { PdfOps.splitEvery(this, src, k, base) }) { folder ->
                 if (folder != null) {
                     val cnt = folder.listFiles()?.size ?: 0
                     AlertDialog.Builder(this)
-                        .setTitle("Ho gaya")
-                        .setMessage(cnt.toString() + " PDF Documents/PDF Reader/" + folder.name + " mein ban gayi.")
+                        .setTitle("Done")
+                        .setMessage(cnt.toString() + " PDFs created in Documents/PDF Reader/" + folder.name)
                         .setPositiveButton("OK", null)
                         .show()
                     lastScan = 0L
                     scan()
                 } else {
-                    toast("Split nahi ho paya")
+                    toast("Could not split the PDF")
                 }
             }
         }
@@ -857,15 +768,15 @@ class MainActivity : Activity() {
                 6 -> {
                     val r = Store.restore(this, File(item.path))
                     if (r != null) {
-                        toast("Restore ho gayi: " + r.name)
+                        toast("Restored: " + r.name)
                         all = all + Item(r.absolutePath, r.name, r.length(), r.lastModified())
                     } else {
-                        toast("Restore nahi ho payi")
+                        toast("Could not restore the file")
                     }
                     refresh()
                 }
                 7 -> AlertDialog.Builder(this)
-                    .setTitle("Hamesha ke liye delete?")
+                    .setTitle("Delete forever?")
                     .setMessage(item.name)
                     .setPositiveButton("Delete") { _, _ ->
                         Store.deleteForever(this, File(item.path))
@@ -893,7 +804,7 @@ class MainActivity : Activity() {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             startActivity(Intent.createChooser(i, "Share PDF"))
         } catch (e: Exception) {
-            toast("Share nahi ho paya")
+            toast("Could not share the file")
         }
     }
 
@@ -910,7 +821,7 @@ class MainActivity : Activity() {
                     val f = File(item.path)
                     val dst = File(f.parentFile, n)
                     if (dst.exists()) {
-                        toast("Is naam ki file pehle se hai")
+                        toast("A file with this name already exists")
                     } else if (f.renameTo(dst)) {
                         Store.renamePath(this, f.absolutePath, dst.absolutePath)
                         all = all.map { x ->
@@ -918,7 +829,7 @@ class MainActivity : Activity() {
                         }
                         refresh()
                     } else {
-                        toast("Rename nahi ho paya")
+                        toast("Could not rename the file")
                     }
                 }
             }
@@ -930,22 +841,22 @@ class MainActivity : Activity() {
         val d = SimpleDateFormat("dd-MMM-yyyy HH:mm", Locale.getDefault()).format(Date(item.mod))
         AlertDialog.Builder(this)
             .setTitle("Details")
-            .setMessage("Naam: " + item.name + "\n\nSize: " + fmt(item.size) + "\n\nModified: " + d + "\n\nJagah: " + item.path)
+            .setMessage("Name: " + item.name + "\n\nSize: " + fmt(item.size) + "\n\nModified: " + d + "\n\nLocation: " + item.path)
             .setPositiveButton("OK", null)
             .show()
     }
 
     private fun confirmDelete(item: Item) {
         AlertDialog.Builder(this)
-            .setTitle("Bin mein bhejna hai?")
-            .setMessage(item.name + "\n\nBin se wapas la sakte ho.")
+            .setTitle("Move to recycle bin?")
+            .setMessage(item.name + "\n\nYou can restore it from the recycle bin.")
             .setPositiveButton("Delete") { _, _ ->
                 try {
                     Store.toTrash(this, File(item.path))
                     all = all.filter { x -> x.path != item.path }
-                    toast("Bin mein bhej di")
+                    toast("Moved to recycle bin")
                 } catch (e: Exception) {
-                    toast("Delete nahi ho paya")
+                    toast("Could not delete the file")
                 }
                 refresh()
             }
@@ -1007,7 +918,7 @@ class MainActivity : Activity() {
             val d = SimpleDateFormat("dd-MMM-yyyy", Locale.getDefault()).format(Date(item.mod))
             h.meta.text = star + fmt(item.size) + "  \u2022  " + d
             h.itemView.setOnClickListener {
-                if (tab == 4) toast("Restore ya delete ke liye 3-dot dabao") else openPath(item.path)
+                if (tab == 4) toast("Use the 3-dot menu to restore or delete") else openPath(item.path)
             }
             h.more.setOnClickListener { showMenu(h.more, item) }
         }

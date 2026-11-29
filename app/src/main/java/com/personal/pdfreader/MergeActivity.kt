@@ -24,7 +24,15 @@ import java.util.Locale
 
 class MergeActivity : Activity() {
 
-    private class Src(val uri: Uri, val name: String, val size: Long)
+    private class Src(
+        val uri: Uri,
+        val name: String,
+        val size: Long,
+        val isImage: Boolean,
+        val filter: Int,
+        val pageMode: Int,
+        val rotate: Boolean
+    )
 
     private val items = ArrayList<Src>()
     private lateinit var list: RecyclerView
@@ -33,6 +41,7 @@ class MergeActivity : Activity() {
     private lateinit var hint: TextView
     private val adapter = RowAdapter()
     private val reqAdd = 1
+    private val reqPhotos = 2
 
     private fun dp(x: Int): Int = (x * resources.displayMetrics.density).toInt()
 
@@ -40,7 +49,7 @@ class MergeActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildUi()
         val p = intent.getStringExtra("path")
-        if (p != null) addUri(Uri.fromFile(File(p))) else pick()
+        if (p != null) addPdf(Uri.fromFile(File(p))) else pick()
     }
 
     private fun buildUi() {
@@ -76,17 +85,25 @@ class MergeActivity : Activity() {
         list.adapter = adapter
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        val addRow = LinearLayout(this)
+        addRow.orientation = LinearLayout.HORIZONTAL
         val add = Button(this)
-        add.text = "+ Add files"
+        add.text = "+ Add PDFs"
         add.isAllCaps = false
         add.setOnClickListener { pick() }
+        val photos = Button(this)
+        photos.text = "+ Add photos"
+        photos.isAllCaps = false
+        photos.setOnClickListener { pickPhotos() }
+        addRow.addView(add, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addRow.addView(photos, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val alp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        alp.setMargins(dp(16), dp(4), dp(16), 0)
-        root.addView(add, alp)
+        alp.setMargins(dp(12), dp(4), dp(12), 0)
+        root.addView(addRow, alp)
 
         nameEt = EditText(this)
         nameEt.setText("Merged.pdf")
-        nameEt.hint = "Naam"
+        nameEt.hint = "File name"
         nameEt.isSingleLine = true
         val nlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         nlp.setMargins(dp(20), dp(4), dp(20), 0)
@@ -110,7 +127,7 @@ class MergeActivity : Activity() {
     }
 
     private fun updateUi() {
-        hint.text = if (items.isEmpty()) "Files chuno. Wo upar se neeche ke kram mein judengi." else "Upar se neeche ke kram mein judengi. \u25B2 \u25BC se kram badlo."
+        hint.text = if (items.isEmpty()) "Add PDFs or photos. They are joined from top to bottom." else "Joined from top to bottom. Use \u25B2 \u25BC to change the order."
         mergeBtn.text = "Merge " + items.size + " files"
         mergeBtn.alpha = if (items.size >= 2) 1f else 0.5f
     }
@@ -123,21 +140,45 @@ class MergeActivity : Activity() {
         startActivityForResult(i, reqAdd)
     }
 
+    private fun pickPhotos() {
+        val i = Intent(Intent.ACTION_GET_CONTENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "image/*"
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(Intent.createChooser(i, "Choose photos"), reqPhotos)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != reqAdd || resultCode != RESULT_OK || data == null) return
+        if (resultCode != RESULT_OK || data == null) return
+        val picked = ArrayList<Uri>()
         val cd = data.clipData
         if (cd != null) {
-            for (i in 0 until cd.itemCount) addUri(cd.getItemAt(i).uri)
+            for (i in 0 until cd.itemCount) picked.add(cd.getItemAt(i).uri)
         } else {
             val u = data.data
-            if (u != null) addUri(u)
+            if (u != null) picked.add(u)
+        }
+        if (picked.isEmpty()) return
+        if (requestCode == reqAdd) {
+            for (u in picked) addPdf(u)
+        } else if (requestCode == reqPhotos) {
+            val prev = Convert.loadPreview(this, picked[0], 450)
+            convertDialog(this, "Photo settings", prev, true, false, "Add") { f, pm, rot, _ ->
+                for (u in picked) addPhoto(u, f, pm, rot)
+            }
         }
     }
 
-    private fun addUri(u: Uri) {
-        items.add(Src(u, PdfOps.nameOf(this, u), PdfOps.sizeOf(this, u)))
+    private fun addPdf(u: Uri) {
+        items.add(Src(u, PdfOps.nameOf(this, u), PdfOps.sizeOf(this, u), false, 0, 0, false))
+        adapter.notifyDataSetChanged()
+        updateUi()
+    }
+
+    private fun addPhoto(u: Uri, filter: Int, pageMode: Int, rotate: Boolean) {
+        items.add(Src(u, PdfOps.fileLabel(this, u), PdfOps.sizeOf(this, u), true, filter, pageMode, rotate))
         adapter.notifyDataSetChanged()
         updateUi()
     }
@@ -150,24 +191,24 @@ class MergeActivity : Activity() {
 
     private fun doMerge() {
         if (items.size < 2) {
-            Toast.makeText(this, "Kam se kam 2 files chuno", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Choose at least 2 items", Toast.LENGTH_SHORT).show()
             return
         }
         var name = nameEt.text.toString().trim().replace("/", "")
         if (name.isEmpty()) name = "Merged.pdf"
         if (!name.endsWith(".pdf", true)) name += ".pdf"
-        val uris = items.map { it.uri }
-        PdfOps.runInBg(this, "Merge ho raha hai...", { PdfOps.merge(this, uris, name) }) { f ->
+        val srcs = items.map { MergeSrc(it.uri, it.isImage, it.filter, it.pageMode, it.rotate) }
+        PdfOps.runInBg(this, "Merging...", { PdfOps.merge(this, srcs, name) }) { f ->
             if (f != null) {
-                Toast.makeText(this, "Ban gayi: Documents/PDF Reader/" + f.name, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Saved: Documents/PDF Reader/" + f.name, Toast.LENGTH_LONG).show()
                 val i = Intent(this, ViewerActivity::class.java)
                 i.putExtra("path", f.absolutePath)
                 startActivity(i)
                 finish()
             } else {
                 AlertDialog.Builder(this)
-                    .setTitle("Merge nahi ho paya")
-                    .setMessage("Koi PDF password wali ya kharab ho sakti hai. Usse hatake dobara try karo.")
+                    .setTitle("Could not merge")
+                    .setMessage("One of the files may be a password-protected or damaged PDF. Remove it and try again.")
                     .setPositiveButton("OK", null)
                     .show()
             }
@@ -261,7 +302,7 @@ class MergeActivity : Activity() {
             val s = items[position]
             h.num.text = (position + 1).toString()
             h.name.text = s.name
-            h.meta.text = fmt(s.size)
+            h.meta.text = (if (s.isImage) "Photo  \u2022  " else "") + fmt(s.size)
             h.up.setOnClickListener { swap(h.bindingAdapterPosition, h.bindingAdapterPosition - 1) }
             h.down.setOnClickListener { swap(h.bindingAdapterPosition, h.bindingAdapterPosition + 1) }
             h.del.setOnClickListener { remove(h.bindingAdapterPosition) }

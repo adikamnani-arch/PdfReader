@@ -354,7 +354,7 @@ class ViewerActivity : Activity() {
             col.addView(g)
         }
 
-        toggle("Reading mode (book jaisa)", readMode) { on ->
+        toggle("Reading mode (book style)", readMode) { on ->
             readMode = on
             prefs.edit().putInt("rm_" + currentKey.hashCode(), if (on) 1 else 0).apply()
             applyReadMode()
@@ -433,7 +433,7 @@ class ViewerActivity : Activity() {
         if (renderer == null) return
         val on = Store.toggleBookmark(this, currentKey, currentPage())
         updateBm()
-        Toast.makeText(this, if (on) "Bookmark laga diya" else "Bookmark hata diya", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (on) "Bookmark added" else "Bookmark removed", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateBm() {
@@ -444,14 +444,14 @@ class ViewerActivity : Activity() {
     private fun showBookmarks() {
         val l = Store.bookmarks(this, currentKey)
         if (l.isEmpty()) {
-            Toast.makeText(this, "Abhi koi bookmark nahi hai. Upar star dabake lagao", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "No bookmarks yet. Tap the star at the top to add one", Toast.LENGTH_LONG).show()
             return
         }
         val items = l.map { "Page " + (it + 1) }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Bookmarks")
             .setItems(items) { _, i -> goTo(l[i]) }
-            .setNeutralButton("Sab hatao") { _, _ ->
+            .setNeutralButton("Clear all") { _, _ ->
                 Store.clearBookmarks(this, currentKey)
                 updateBm()
             }
@@ -588,7 +588,7 @@ class ViewerActivity : Activity() {
             val saved = prefs.getInt("rm_" + currentKey.hashCode(), -1)
             readMode = if (saved >= 0) saved == 1 else r.pageCount >= prefs.getInt("readLimit", 30)
             if (saved < 0 && readMode) {
-                Toast.makeText(this, "Reading mode on. Badalne ke liye Aa dabao", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Reading mode is on. Tap Aa to change it", Toast.LENGTH_LONG).show()
             }
             seek.max = max(r.pageCount - 1, 1)
             applyReadMode()
@@ -598,7 +598,7 @@ class ViewerActivity : Activity() {
             updateInfo()
             return true
         } catch (e: Exception) {
-            Toast.makeText(this, "PDF nahi khul saki (password ya kharab file?)", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Could not open the PDF (password-protected or damaged?)", Toast.LENGTH_LONG).show()
             return false
         }
     }

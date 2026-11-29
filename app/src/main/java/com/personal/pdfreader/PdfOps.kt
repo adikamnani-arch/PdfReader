@@ -12,7 +12,11 @@ import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.multipdf.Splitter
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
+
+// one item of the Merge list: a PDF, or a photo that is turned into a one page PDF
+class MergeSrc(val uri: Uri, val isImage: Boolean, val filter: Int, val pageMode: Int, val rotate: Boolean)
 
 object PdfOps {
 
@@ -24,8 +28,8 @@ object PdfOps {
         PDFBoxResourceLoader.init(ctx.applicationContext)
     }
 
-    fun nameOf(ctx: Context, uri: Uri): String {
-        var n = "document.pdf"
+    fun fileLabel(ctx: Context, uri: Uri): String {
+        var n = "file"
         try {
             ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
                 val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -33,6 +37,11 @@ object PdfOps {
             }
         } catch (e: Exception) { }
         if (uri.scheme == "file") n = File(uri.path ?: n).name
+        return n
+    }
+
+    fun nameOf(ctx: Context, uri: Uri): String {
+        var n = fileLabel(ctx, uri)
         if (!n.endsWith(".pdf", true)) n += ".pdf"
         return n
     }
@@ -77,16 +86,25 @@ object PdfOps {
         return f
     }
 
-    fun merge(ctx: Context, uris: List<Uri>, outName: String): File {
+    fun merge(ctx: Context, srcs: List<MergeSrc>, outName: String): File {
         init(ctx)
         val out = uniqueFile(outName)
         val m = PDFMergerUtility()
         val streams = ArrayList<InputStream>()
+        val temps = ArrayList<File>()
         try {
-            for (u in uris) {
-                val s = ctx.contentResolver.openInputStream(u) ?: throw IllegalStateException("open failed")
-                streams.add(s)
-                m.addSource(s)
+            for ((i, s) in srcs.withIndex()) {
+                val stream: InputStream
+                if (s.isImage) {
+                    val tmp = File(ctx.cacheDir, "merge_" + i + "_" + System.currentTimeMillis() + ".pdf")
+                    Convert.imagesToPdf(ctx, listOf(s.uri), s.filter, s.pageMode, s.rotate, tmp)
+                    temps.add(tmp)
+                    stream = FileInputStream(tmp)
+                } else {
+                    stream = ctx.contentResolver.openInputStream(s.uri) ?: throw IllegalStateException("open failed")
+                }
+                streams.add(stream)
+                m.addSource(stream)
             }
             m.setDestinationFileName(out.absolutePath)
             m.mergeDocuments(MemoryUsageSetting.setupMainMemoryOnly())
@@ -94,6 +112,7 @@ object PdfOps {
             for (s in streams) {
                 try { s.close() } catch (e: Exception) { }
             }
+            for (t in temps) t.delete()
         }
         dirty = true
         return out

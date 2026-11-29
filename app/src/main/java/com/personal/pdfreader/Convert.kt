@@ -156,7 +156,7 @@ object Convert {
     }
 
     // pageMode: 0 = A4 portrait, 1 = A4 landscape, 2 = page as big as the photo
-    fun imagesToPdf(ctx: Context, uris: List<Uri>, filter: Int, pageMode: Int, rotateFill: Boolean): File {
+    fun imagesToPdf(ctx: Context, uris: List<Uri>, filter: Int, pageMode: Int, rotateFill: Boolean, target: File? = null): File {
         val doc = PdfDocument()
         var n = 0
         for (u in uris) {
@@ -207,7 +207,7 @@ object Convert {
             doc.close()
             throw IllegalStateException("no images")
         }
-        val f = File(outDir(), "Images_" + stamp() + ".pdf")
+        val f = target ?: File(outDir(), "Images_" + stamp() + ".pdf")
         FileOutputStream(f).use { doc.writeTo(it) }
         doc.close()
         return f
