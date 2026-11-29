@@ -76,6 +76,8 @@ class MainActivity : Activity() {
     private val reqPdf2Img = 4
     private val reqPrint = 5
     private val reqShare = 6
+    private val reqSplit = 7
+    private val reqOrganize = 8
 
     private fun dp(x: Int): Int = (x * resources.displayMetrics.density).toInt()
 
@@ -88,6 +90,10 @@ class MainActivity : Activity() {
         super.onResume()
         if (hasAccess()) {
             permBtn.visibility = View.GONE
+            if (PdfOps.dirty) {
+                PdfOps.dirty = false
+                lastScan = 0L
+            }
             refresh()
             if (!scanning && (all.isEmpty() || System.currentTimeMillis() - lastScan > 20000)) scan()
         } else {
@@ -254,9 +260,10 @@ class MainActivity : Activity() {
             Tile("Scan to PDF", R.drawable.t_scan, "#12A3A8", false) { soon(4) }
         ))
         section(col, "Edit & Organize", listOf(
-            Tile("Merge", R.drawable.t_merge, "#7C4DFF", false) { soon(3) },
-            Tile("Split", R.drawable.t_split, "#2E9E5B", false) { soon(3) },
-            Tile("Reorder pages", R.drawable.t_reorder, "#E8741F", false) { soon(3) },
+            Tile("Merge", R.drawable.t_merge, "#7C4DFF", true) { if (ensureAccess()) openMerge(null) },
+            Tile("Split", R.drawable.t_split, "#2E9E5B", true) { if (ensureAccess()) pickPdf(reqSplit) },
+            Tile("Reorder pages", R.drawable.t_reorder, "#E8741F", true) { if (ensureAccess()) pickPdf(reqOrganize) },
+            Tile("Delete pages", R.drawable.t_bin, "#C2185B", true) { if (ensureAccess()) pickPdf(reqOrganize) },
             Tile("Compress", R.drawable.t_compress, "#2F6FED", false) { soon(3) },
             Tile("Watermark", R.drawable.t_watermark, "#E0407A", false) { soon(3) }
         ))
@@ -509,6 +516,8 @@ class MainActivity : Activity() {
             reqPdf2Img -> if (uri != null) askPdfToImage(null, uri, displayName(uri).removeSuffix(".pdf"))
             reqPrint -> if (uri != null) Convert.print(this, null, uri, displayName(uri))
             reqShare -> if (uri != null) shareUri(uri)
+            reqSplit -> if (uri != null) splitDialog(null, uri)
+            reqOrganize -> if (uri != null) openOrganize(null, uri)
         }
     }
 
@@ -695,6 +704,116 @@ class MainActivity : Activity() {
         startActivity(Intent.createChooser(i, "Share PDF"))
     }
 
+    private fun openMerge(path: String?) {
+        val i = Intent(this, MergeActivity::class.java)
+        if (path != null) i.putExtra("path", path)
+        startActivity(i)
+    }
+
+    private fun openOrganize(path: String?, uri: Uri?) {
+        val i = Intent(this, OrganizeActivity::class.java)
+        if (path != null) {
+            i.putExtra("path", path)
+        } else {
+            i.data = uri
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(i)
+    }
+
+    private fun splitDialog(path: String?, uri: Uri?) {
+        val src: Uri = uri ?: Uri.fromFile(File(path!!))
+        val n = PdfOps.pageCount(this, src)
+        if (n < 1) {
+            toast("PDF nahi khul saki (password wali ya kharab?)")
+            return
+        }
+        val base = if (path != null) File(path).nameWithoutExtension else displayName(src).removeSuffix(".pdf")
+        var mode = 0
+
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(20), dp(8), dp(20), dp(8))
+        val et = EditText(this)
+        et.hint = "Jaise 1-3,5,8-10"
+        et.isSingleLine = true
+        val g = RadioGroup(this)
+        g.orientation = RadioGroup.VERTICAL
+        val opts = arrayOf("Kuch pages alag nikalo", "Har N page par todo", "Har page alag PDF")
+        for (o in opts) {
+            val rb = RadioButton(this)
+            rb.text = o
+            rb.id = View.generateViewId()
+            g.addView(rb)
+        }
+        (g.getChildAt(0) as RadioButton).isChecked = true
+        g.setOnCheckedChangeListener { grp, id ->
+            mode = grp.indexOfChild(grp.findViewById(id))
+            when (mode) {
+                0 -> {
+                    et.visibility = View.VISIBLE
+                    et.hint = "Jaise 1-3,5,8-10"
+                    et.inputType = InputType.TYPE_CLASS_TEXT
+                }
+                1 -> {
+                    et.visibility = View.VISIBLE
+                    et.hint = "Kitne page ka ek hissa? Jaise 10"
+                    et.inputType = InputType.TYPE_CLASS_NUMBER
+                }
+                else -> {
+                    et.visibility = View.GONE
+                }
+            }
+        }
+        col.addView(g)
+        col.addView(et)
+
+        AlertDialog.Builder(this)
+            .setTitle("Split (" + n + " pages)")
+            .setView(col)
+            .setPositiveButton("Banao") { _, _ -> runSplit(src, n, base, mode, et.text.toString()) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun runSplit(src: Uri, n: Int, base: String, mode: Int, text: String) {
+        if (mode == 0) {
+            val pages = PdfOps.parseRanges(text, n)
+            if (pages == null) {
+                toast("Page range galat hai. Aise likho: 1-3,5")
+                return
+            }
+            PdfOps.runInBg(this, "PDF ban rahi hai...", { PdfOps.extractPages(this, src, pages, base + "_pages.pdf") }) { f ->
+                if (f != null) {
+                    toast("Ban gayi: Documents/PDF Reader/" + f.name)
+                    openPath(f.absolutePath)
+                } else {
+                    toast("Split nahi ho paya")
+                }
+            }
+        } else {
+            val k = if (mode == 2) 1 else (text.toIntOrNull() ?: 0)
+            if (k < 1 || k >= n) {
+                toast("1 se " + (n - 1) + " ke beech ka number likho")
+                return
+            }
+            PdfOps.runInBg(this, "PDF ban rahi hain...", { PdfOps.splitEvery(this, src, k, base) }) { folder ->
+                if (folder != null) {
+                    val cnt = folder.listFiles()?.size ?: 0
+                    AlertDialog.Builder(this)
+                        .setTitle("Ho gaya")
+                        .setMessage(cnt.toString() + " PDF Documents/PDF Reader/" + folder.name + " mein ban gayi.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                    lastScan = 0L
+                    scan()
+                } else {
+                    toast("Split nahi ho paya")
+                }
+            }
+        }
+    }
+
     private fun openPath(path: String) {
         val i = Intent(this, ViewerActivity::class.java)
         i.putExtra("path", path)
@@ -721,6 +840,9 @@ class MainActivity : Activity() {
             pm.menu.add(0, 2, 1, "Share")
             pm.menu.add(0, 8, 2, "Print")
             pm.menu.add(0, 9, 3, "Convert to images")
+            pm.menu.add(0, 12, 3, "Merge with other PDFs")
+            pm.menu.add(0, 10, 3, "Split")
+            pm.menu.add(0, 11, 3, "Reorder / delete pages")
             pm.menu.add(0, 3, 4, "Rename")
             pm.menu.add(0, 4, 5, "Details")
             pm.menu.add(0, 5, 6, "Delete")
@@ -753,6 +875,9 @@ class MainActivity : Activity() {
                     .show()
                 8 -> Convert.print(this, item.path, null, item.name)
                 9 -> if (ensureAccess()) askPdfToImage(item.path, null, File(item.path).nameWithoutExtension)
+                10 -> if (ensureAccess()) splitDialog(item.path, null)
+                11 -> if (ensureAccess()) openOrganize(item.path, null)
+                12 -> if (ensureAccess()) openMerge(item.path)
             }
             true
         }

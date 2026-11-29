@@ -10,8 +10,8 @@ android {
         applicationId = "com.personal.pdfreader"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = 4
+        versionName = "3.0"
     }
     signingConfigs {
         getByName("debug") {
@@ -19,6 +19,11 @@ android {
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+    }
+    packaging {
+        resources {
+            excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
         }
     }
     compileOptions {
@@ -31,4 +36,5 @@ android {
 dependencies {
     implementation("androidx.core:core:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 }
